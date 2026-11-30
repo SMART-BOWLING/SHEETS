@@ -1,0 +1,555 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Таблица PGL Major</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@500;600;700;800&display=swap" rel="stylesheet">
+<style>
+    :root { --color-field: #f2f2f7; --color-ink:#1c1c1e; --color-navy:#1a2b3c; --color-chip:#e5e5ea; --color-muted:#8e8e93; }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { color-scheme: light; width: 100%; }
+    body {
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+        background-color: var(--color-field);
+        display: flex; flex-direction: column; align-items: center;
+        padding: 20px 16px; min-height: 100vh; gap: 12px;
+    }
+
+    .preview {
+        position: relative;
+        width: 100%;
+        max-width: 521px;
+        aspect-ratio: 1 / 1;
+        overflow: hidden;
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+        flex-shrink: 0;
+        background: #e9ecef;
+        border-radius: 12px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+    canvas {
+        display: block;
+        width: 100%;
+        height: 100%;
+    }
+
+    #hitArea {
+        position: absolute;
+        top: 0; left: 0; width: 100%; height: 100%;
+        cursor: pointer;
+        z-index: 10;
+    }
+
+    .team-input-bar {
+        display: flex; gap: 8px; width: 100%; max-width: 521px;
+        background: #fff; padding: 12px; border-radius: 12px;
+        box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+        align-items: center;
+    }
+    .team-input-bar .input-wrapper {
+        flex: 1; display: flex; flex-direction: column;
+    }
+    .team-input-bar input, .team-input-bar textarea {
+        width: 100%; padding: 10px 14px; border: 1px solid #ddd;
+        border-radius: 8px; font-family: inherit; font-size: 15px; outline: none;
+    }
+    .team-input-bar input:focus, .team-input-bar textarea:focus { border-color: #9a5cf8; }
+
+    .primary-btn, .secondary-btn {
+        cursor: pointer; border: 0; border-radius: 12px;
+        padding: 10px 14px; font-family: inherit; font-weight: 600; font-size: 14px;
+        line-height: 1.5; transition: transform .1s ease, background .15s ease;
+        display: inline-flex; align-items: center; justify-content: center;
+        text-decoration: none;
+    }
+    .primary-btn { background: var(--color-navy); color: #fff; }
+    .secondary-btn { background: var(--color-chip); color: var(--color-navy); }
+    .primary-btn:active, .secondary-btn:active { transform: scale(.98); }
+
+    .actions-bar {
+        display: flex; gap: 8px; width: 100%; max-width: 521px;
+        background: #fff; padding: 12px; border-radius: 12px;
+        box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+        flex-wrap: wrap;
+    }
+    .actions-bar .btn-group { display: flex; gap: 8px; flex: 1; }
+    .actions-bar .btn-group button { flex: 1; }
+
+    /* Панель редактирования ячейки (без обводки и заголовка) */
+    .edit-panel {
+        display: none;
+        width: 100%; max-width: 521px;
+        background: #fff; padding: 12px; border-radius: 12px;
+        box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+        flex-direction: column; gap: 8px;
+    }
+    .edit-panel.active { display: flex; }
+    .delete-btn {
+        background: #dc143c; color: #fff; border: 0; border-radius: 6px;
+        padding: 6px 10px; font-size: 12px; font-weight: 600; cursor: pointer;
+        width: 100%;
+    }
+    .edit-panel input {
+        width: 100%; padding: 10px 14px; border: 1px solid #ddd;
+        border-radius: 8px; font-family: inherit; font-size: 15px; outline: none;
+    }
+    .edit-panel input:focus { border-color: #9a5cf8; }
+
+    .toast {
+        position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%) translateY(20px);
+        background: #1f2327; color: #fff; padding: 12px 20px; border-radius: 10px;
+        font-size: 14px; font-weight: 600; opacity: 0; pointer-events: none;
+        transition: opacity 0.25s ease, transform 0.25s ease; z-index: 9999;
+        max-width: 90vw; text-align: center;
+    }
+    .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+</style>
+</head>
+<body>
+
+<div class="preview" id="preview">
+    <canvas id="canvas"></canvas>
+    <div id="hitArea"></div>
+</div>
+
+<!-- Панель редактирования без заголовка и без рамок -->
+<div class="edit-panel" id="editPanel">
+    <button type="button" id="btnDeleteRow" class="delete-btn" style="display: none;">Удалить строку</button>
+    <button type="button" id="btnDeleteCol" class="delete-btn" style="display: none;">Удалить столбец</button>
+    <input type="text" id="cellInput" placeholder="Введите текст..." autocomplete="off">
+</div>
+
+<div class="team-input-bar">
+    <div class="input-wrapper">
+        <textarea id="pasteArea" placeholder="Вставьте сюда текст..." style="min-height: 80px; resize: vertical; font-family: monospace; font-size: 13px; background: #fafafa;"></textarea>
+    </div>
+</div>
+
+<div class="actions-bar">
+    <button type="button" id="btnClear" class="secondary-btn" style="flex: 1 1 100%;">Очистить</button>
+    <div class="btn-group">
+        <button type="button" id="btnDownload" class="primary-btn">Скачать</button>
+        <button type="button" id="btnShare" class="secondary-btn">Поделиться</button>
+    </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const displayCanvas = document.getElementById('canvas');
+const ctx = displayCanvas.getContext('2d');
+const pasteArea = document.getElementById('pasteArea');
+const hitArea = document.getElementById('hitArea');
+
+const editPanel = document.getElementById('editPanel');
+const cellInput = document.getElementById('cellInput');
+const btnDeleteRow = document.getElementById('btnDeleteRow');
+const btnDeleteCol = document.getElementById('btnDeleteCol');
+
+const CELL_PAD_X = 15;
+const ROW_HEIGHT = 40;
+const HEADER_HEIGHT = 50;
+const FONT = '600 15px "Montserrat", Arial, sans-serif';
+const HEADER_FONT = 'bold 15px "Montserrat", Arial, sans-serif';
+const CANVAS_SIZE = 1000;
+
+const COLORS = {
+    headerBg: '#1d2a3b',
+    headerText: '#ffffff',
+    rowBgLight: '#f2f4f6',
+    rowBgDark: '#e4e7eb',
+    text: '#111111',
+    ratingGreen: '#24d168',
+    ratingRed: '#dc143c',
+    ratingText: '#ffffff'
+};
+
+let tableData = [];
+let colWidths = [];
+let tableTotalWidth = 0;
+let tableTotalHeight = 0;
+let renderScale = 1;
+let renderOffsetX = 0;
+let renderOffsetY = 0;
+
+let activeRow = -1;
+let activeCol = -1;
+
+const toastEl = document.getElementById('toast');
+function showToast(msg, ms = 2200) {
+    toastEl.textContent = msg;
+    toastEl.classList.add('show');
+    clearTimeout(showToast._t);
+    showToast._t = setTimeout(() => toastEl.classList.remove('show'), ms);
+}
+
+function cleanText(str) {
+    if (!str) return "";
+    return str.replace(/[\u{1F1E6}-\u{1F1FF}]/gu, '').replace(/[\u{1F3F4}]/gu, '')
+              .replace(/[\u{E0061}-\u{E007A}]/gu, '').replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
+}
+
+function parseText(text) {
+    const raw = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n')
+                    .split('\n').map(l => l.replace(/\t+$/, '').trim()).filter(l => l.length > 0);
+    if (raw.length === 0) return [];
+
+    const rows = [];
+    const headerLine = text.replace(/\r\n/g, '\n').split('\n')[0];
+    const header = headerLine.includes('\t') ? headerLine.split('\t').map(s => s.trim()) : ['Date', 'Opponent', 'Event', 'Result'];
+    rows.push(header);
+
+    let i = 0;
+    if (raw[0] === headerLine.trim()) i = 1;
+
+    while (i < raw.length) {
+        if (!/^\d{1,2}\/\d{1,2}\/\d{2,4}$/.test(raw[i])) { i++; continue; }
+        const date = raw[i++];
+        i++;
+        const team = cleanText(raw[i++] || '');
+        const event1 = raw[i++] || '';
+        if (raw[i] === event1) i++;
+        const score = raw[i++] || '';
+        rows.push([date, team, event1, score]);
+    }
+    return rows;
+}
+
+function serializeData(rows) {
+    return rows.map(row => row.join('\t')).join('\n');
+}
+
+function roundRect(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+}
+
+function isScoreCell(text) {
+    return /^\d+\s*[-:]\s*\d+$/.test(String(text).trim());
+}
+
+function isWinner(scoreStr) {
+    const nums = String(scoreStr).match(/\d+/g);
+    if (!nums || nums.length < 2) return true; 
+    return parseInt(nums[0], 10) > parseInt(nums[1], 10);
+}
+
+function measureTable(targetCtx, rows) {
+    const colCount = Math.max(...rows.map(r => r.length), 1);
+    const cWidths = new Array(colCount).fill(0);
+
+    rows.forEach((row, ri) => {
+        targetCtx.font = ri === 0 ? HEADER_FONT : FONT;
+        row.forEach((cell, ci) => {
+            let textWidth = targetCtx.measureText(String(cell)).width + CELL_PAD_X * 2;
+            if (ri > 0 && isScoreCell(cell)) textWidth += 20;
+            if (textWidth > cWidths[ci]) cWidths[ci] = textWidth;
+        });
+    });
+
+    return {
+        colWidths: cWidths,
+        totalWidth: cWidths.reduce((a, b) => a + b, 0),
+        totalHeight: (rows.length - 1) * ROW_HEIGHT + HEADER_HEIGHT
+    };
+}
+
+function drawTable(targetCtx, rows, cWidths) {
+    let y = 0;
+    let startX = 0;
+
+    targetCtx.fillStyle = COLORS.headerBg;
+    targetCtx.fillRect(startX, y, cWidths.reduce((a, b) => a + b, 0), HEADER_HEIGHT);
+
+    let x = startX;
+    rows[0].forEach((cell, ci) => {
+        const w = cWidths[ci];
+        targetCtx.font = HEADER_FONT;
+        targetCtx.fillStyle = COLORS.headerText;
+        targetCtx.textBaseline = 'middle';
+        targetCtx.textAlign = ci > 0 ? 'center' : 'left';
+        let textX = ci > 0 ? x + w / 2 : x + CELL_PAD_X;
+        targetCtx.fillText(String(cell).toUpperCase(), textX, y + HEADER_HEIGHT / 2);
+        x += w;
+    });
+
+    y += HEADER_HEIGHT;
+
+    for (let ri = 1; ri < rows.length; ri++) {
+        const row = rows[ri];
+        targetCtx.fillStyle = ri % 2 === 1 ? COLORS.rowBgLight : COLORS.rowBgDark;
+        targetCtx.fillRect(startX, y, cWidths.reduce((a, b) => a + b, 0), ROW_HEIGHT);
+
+        targetCtx.strokeStyle = '#d1d5db';
+        targetCtx.lineWidth = 1;
+        targetCtx.beginPath();
+        targetCtx.moveTo(startX, y + ROW_HEIGHT);
+        targetCtx.lineTo(startX + cWidths.reduce((a, b) => a + b, 0), y + ROW_HEIGHT);
+        targetCtx.stroke();
+
+        x = startX;
+        row.forEach((cell, ci) => {
+            const w = cWidths[ci];
+            targetCtx.font = FONT;
+            targetCtx.textBaseline = 'middle';
+
+            if (isScoreCell(cell)) {
+                const winner = isWinner(cell);
+                targetCtx.fillStyle = winner ? COLORS.ratingGreen : COLORS.ratingRed;
+                
+                const badgeW = w - CELL_PAD_X * 2;
+                const badgeH = 26;
+                const badgeX = x + CELL_PAD_X;
+                const badgeY = y + (ROW_HEIGHT - badgeH) / 2;
+                
+                roundRect(targetCtx, badgeX, badgeY, badgeW, badgeH, 6);
+                targetCtx.fill();
+
+                targetCtx.fillStyle = COLORS.ratingText;
+                targetCtx.textAlign = 'center';
+                targetCtx.fillText(String(cell), badgeX + badgeW / 2, y + ROW_HEIGHT / 2);
+            } else {
+                targetCtx.fillStyle = COLORS.text;
+                targetCtx.textAlign = ci === 0 ? 'left' : 'center';
+                let textX = ci === 0 ? x + CELL_PAD_X : x + w / 2;
+                targetCtx.fillText(String(cell), textX, y + ROW_HEIGHT / 2);
+            }
+            x += w;
+        });
+        y += ROW_HEIGHT;
+    }
+}
+
+function render() {
+    if (!tableData.length) {
+        displayCanvas.width = 1; displayCanvas.height = 1;
+        return;
+    }
+
+    const dpr = window.devicePixelRatio || 1;
+    const tempCanvas = document.createElement('canvas');
+    const tempCtx = tempCanvas.getContext('2d');
+    
+    const metrics = measureTable(tempCtx, tableData);
+    colWidths = metrics.colWidths;
+    tableTotalWidth = metrics.totalWidth;
+    tableTotalHeight = metrics.totalHeight;
+
+    displayCanvas.width = CANVAS_SIZE * dpr;
+    displayCanvas.height = CANVAS_SIZE * dpr;
+    ctx.scale(dpr, dpr);
+
+    ctx.clearRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
+
+    const padding = 40;
+    const maxWidth = CANVAS_SIZE - padding * 2;
+    const maxHeight = CANVAS_SIZE - padding * 2;
+    renderScale = Math.min(maxWidth / tableTotalWidth, maxHeight / tableTotalHeight);
+
+    renderOffsetX = (CANVAS_SIZE - tableTotalWidth * renderScale) / 2;
+    renderOffsetY = (CANVAS_SIZE - tableTotalHeight * renderScale) / 2;
+
+    ctx.save();
+    ctx.translate(renderOffsetX, renderOffsetY);
+    ctx.scale(renderScale, renderScale);
+    drawTable(ctx, tableData, colWidths);
+    ctx.restore();
+}
+
+function getCellAt(canvasX, canvasY) {
+    if (!tableData.length) return null;
+
+    const tableX = (canvasX - renderOffsetX) / renderScale;
+    const tableY = (canvasY - renderOffsetY) / renderScale;
+
+    if (tableX < 0 || tableY < 0 || tableX > tableTotalWidth || tableY > tableTotalHeight) return null;
+
+    let rowIndex = -1;
+    if (tableY < HEADER_HEIGHT) {
+        rowIndex = 0;
+    } else {
+        rowIndex = Math.floor((tableY - HEADER_HEIGHT) / ROW_HEIGHT) + 1;
+    }
+
+    if (rowIndex < 0 || rowIndex >= tableData.length) return null;
+
+    let currentX = 0;
+    let colIndex = -1;
+    for (let i = 0; i < colWidths.length; i++) {
+        if (tableX >= currentX && tableX <= currentX + colWidths[i]) {
+            colIndex = i;
+            break;
+        }
+        currentX += colWidths[i];
+    }
+
+    if (colIndex === -1) return null;
+    return { row: rowIndex, col: colIndex };
+}
+
+hitArea.addEventListener('click', (e) => {
+    if (!tableData.length) return;
+
+    const rect = hitArea.getBoundingClientRect();
+    const canvasX = ((e.clientX - rect.left) / rect.width) * CANVAS_SIZE;
+    const canvasY = ((e.clientY - rect.top) / rect.height) * CANVAS_SIZE;
+
+    const cell = getCellAt(canvasX, canvasY);
+    if (cell) {
+        activeRow = cell.row;
+        activeCol = cell.col;
+
+        editPanel.classList.add('active');
+        
+        if (activeRow === 0) {
+            btnDeleteRow.style.display = 'none';
+            btnDeleteCol.style.display = 'block';
+        } else {
+            btnDeleteCol.style.display = 'none';
+            btnDeleteRow.style.display = 'block';
+        }
+
+        cellInput.value = tableData[activeRow][activeCol];
+        cellInput.focus();
+        cellInput.select();
+    }
+});
+
+cellInput.addEventListener('input', () => {
+    if (activeRow >= 0 && activeCol >= 0) {
+        tableData[activeRow][activeCol] = cellInput.value;
+        render();
+        pasteArea.value = serializeData(tableData);
+    }
+});
+
+cellInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' || e.key === 'Enter') {
+        editPanel.classList.remove('active');
+        activeRow = -1;
+        activeCol = -1;
+    }
+});
+
+btnDeleteRow.addEventListener('click', () => {
+    if (activeRow > 0 && activeRow < tableData.length) {
+        tableData.splice(activeRow, 1);
+        pasteArea.value = serializeData(tableData);
+        render();
+        editPanel.classList.remove('active');
+        activeRow = -1;
+        showToast('Строка удалена');
+    }
+});
+
+btnDeleteCol.addEventListener('click', () => {
+    if (tableData.length > 0 && activeCol >= 0 && activeCol < tableData[0].length) {
+        if (tableData[0].length > 1) {
+            tableData.forEach(row => row.splice(activeCol, 1));
+            pasteArea.value = serializeData(tableData);
+            render();
+            editPanel.classList.remove('active');
+            activeCol = -1;
+            showToast('Столбец удален');
+        } else {
+            showToast('Нельзя удалить последний столбец');
+        }
+    }
+});
+
+pasteArea.addEventListener('input', () => {
+    tableData = parseText(pasteArea.value);
+    render();
+});
+
+pasteArea.addEventListener('paste', () => {
+    setTimeout(() => {
+        tableData = parseText(pasteArea.value);
+        render();
+    }, 0);
+});
+
+document.getElementById('btnClear').addEventListener('click', () => {
+    pasteArea.value = '';
+    tableData = [];
+    editPanel.classList.remove('active');
+    render();
+    showToast('Очищено');
+});
+
+async function getTableBlob() {
+    if (!tableData.length) return null;
+
+    const tempCanvas = document.createElement('canvas');
+    const tempCtx = tempCanvas.getContext('2d');
+    
+    const metrics = measureTable(tempCtx, tableData);
+    const dpr = 2;
+    
+    tempCanvas.width = metrics.totalWidth * dpr;
+    tempCanvas.height = metrics.totalHeight * dpr;
+    tempCtx.scale(dpr, dpr);
+
+    tempCtx.clearRect(0, 0, metrics.totalWidth, metrics.totalHeight);
+    drawTable(tempCtx, tableData, metrics.colWidths);
+
+    return new Promise(resolve => {
+        tempCanvas.toBlob(blob => resolve(blob), 'image/png');
+    });
+}
+
+document.getElementById('btnDownload').addEventListener('click', async () => {
+    try {
+        const blob = await getTableBlob();
+        if (!blob) return showToast('Сначала вставьте текст');
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.download = `pgl-table-${Date.now()}.png`;
+        link.href = url;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(url);
+        showToast('Скачано');
+    } catch (err) {
+        showToast('Ошибка: ' + err.message);
+    }
+});
+
+document.getElementById('btnShare').addEventListener('click', async () => {
+    try {
+        const blob = await getTableBlob();
+        if (!blob) return showToast('Сначала вставьте текст');
+        const file = new File([blob], 'pgl-table.png', { type: 'image/png' });
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+            await navigator.share({ files: [file], title: 'Таблица PGL' });
+            showToast('Отправлено');
+        } else {
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.download = 'pgl-table.png';
+            link.href = url;
+            link.click();
+            URL.revokeObjectURL(url);
+            showToast('Скачано (share не поддерживается)');
+        }
+    } catch (err) {
+        if (err.name !== 'AbortError') showToast('Ошибка: ' + err.message);
+    }
+});
+
+render();
+</script>
+
+</body>
+</html>
